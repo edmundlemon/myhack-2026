@@ -1,0 +1,157 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Profile information for ecosystem participants.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["founder", "investor", "talent"] },
+        "bio": { "type": "string" },
+        "skills": { "type": "array", "items": { "type": "string" } },
+        "interests": { "type": "array", "items": { "type": "string" } },
+        "isVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role"]
+    },
+    "Startup": {
+      "title": "Startup",
+      "description": "Information about a startup entity.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "founderId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "industry": { "type": "string" },
+        "stage": { "type": "string", "enum": ["ideation", "mvp", "early-traction", "scaling"] },
+        "location": { "type": "string" },
+        "isVerified": { "type": "boolean" },
+        "verificationDetails": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["founderId", "name", "stage"]
+    },
+    "Programme": {
+      "title": "Programme",
+      "description": "An initiative with defined rules for member participation and matching.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "objective": { "type": "string" },
+        "rules": {
+          "type": "object",
+          "properties": {
+            "allowedRoles": { "type": "array", "items": { "type": "string" } },
+            "autoVerification": { "type": "boolean" },
+            "matchingCriteria": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "capacity": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "archived", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "status"]
+    },
+    "Linkage": {
+      "title": "Linkage",
+      "description": "A first-class ecosystem relationship with lifecycle and performance tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "programmeId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "type": { "type": "string", "enum": ["mentor-mentee", "investor-founder", "talent-startup", "peer"] },
+        "status": { "type": "string", "enum": ["pending", "active", "completed", "dormant"] },
+        "stage": { "type": "string", "enum": ["discovery", "engagement", "value-realization", "conclusion"] },
+        "matchReasoning": { "type": "string" },
+        "engagementScore": { "type": "number" },
+        "outcomes": { "type": "array", "items": { "type": "string" } },
+        "lastInteractionAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "receiverId", "type", "status", "stage"]
+    },
+    "MentorshipSession": {
+      "title": "Mentorship Session",
+      "description": "Log of a mentoring encounter.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "linkageId": { "type": "string" },
+        "mentorId": { "type": "string" },
+        "attendeeId": { "type": "string" },
+        "date": { "type": "string", "format": "date-time" },
+        "duration": { "type": "number" },
+        "topics": { "type": "array", "items": { "type": "string" } },
+        "notes": { "type": "string" },
+        "milestonesReached": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["linkageId", "mentorId", "attendeeId", "date"]
+    },
+    "FundingRound": {
+      "title": "Funding Round",
+      "description": "Investment round tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "startupId": { "type": "string" },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "format": "date-time" },
+        "type": { "type": "string", "enum": ["seed", "series-a", "series-b", "grant", "angel"] },
+        "investors": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["startupId", "amount", "type", "date"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Startup operational spend tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "startupId": { "type": "string" },
+        "amount": { "type": "number" },
+        "category": { "type": "string", "enum": ["talent", "infrastructure", "marketing", "operations", "legal"] },
+        "description": { "type": "string" },
+        "date": { "type": "string", "format": "date-time" }
+      },
+      "required": ["startupId", "amount", "category", "date"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profile collection"
+    },
+    "startups/{startupId}": {
+      "schema": "Startup",
+      "description": "Startup collection"
+    },
+    "startups/{startupId}/funding/{roundId}": {
+      "schema": "FundingRound",
+      "description": "Funding rounds for a startup"
+    },
+    "startups/{startupId}/expenses/{expenseId}": {
+      "schema": "Expense",
+      "description": "Expenses for a startup"
+    },
+    "programmes/{programmeId}": {
+      "schema": "Programme",
+      "description": "Innovation ecosystem programmes"
+    },
+    "linkages/{linkageId}": {
+      "schema": "Linkage",
+      "description": "Programmable ecosystem relationships"
+    },
+    "linkages/{linkageId}/sessions/{sessionId}": {
+      "schema": "MentorshipSession",
+      "description": "Sessions logged under a linkage"
+    }
+  }
+}
