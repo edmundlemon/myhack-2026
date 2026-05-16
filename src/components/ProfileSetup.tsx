@@ -1,11 +1,10 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
 import { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc, updateDoc } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'motion/react';
 import { UserProfile, UserRole } from '../types';
-import { Check, ArrowRight, User as UserIcon, Briefcase, Users, Zap, ShieldCheck } from 'lucide-react';
+import { Check, ArrowRight, User as UserIcon, Briefcase, Users, Zap, ShieldCheck, GraduationCap } from 'lucide-react';
 
 interface Props {
   user: User;
@@ -14,16 +13,41 @@ interface Props {
 }
 
 export default function ProfileSetup({ user, existingProfile, onComplete }: Props) {
-  const navigate = useNavigate();
   const [role, setRole] = useState<UserRole>(existingProfile?.role || 'founder');
   const [name, setName] = useState(existingProfile?.name || user.displayName || '');
   const [bio, setBio] = useState(existingProfile?.bio || '');
   const [skills, setSkills] = useState(existingProfile?.skills?.join(', ') || '');
+  const [region, setRegion] = useState(existingProfile?.region || '');
   const [githubUrl, setGithubUrl] = useState('');
   const [linkedinUrl, setLinkedinUrl] = useState('');
+  const [expertise, setExpertise] = useState(existingProfile?.expertise?.join(', ') || '');
+  const [experienceYears, setExperienceYears] = useState(existingProfile?.experienceYears?.toString() || '');
+  const [mentorshipFocus, setMentorshipFocus] = useState(existingProfile?.mentorshipFocus || '');
+  const [investedPortfolios, setInvestedPortfolios] = useState(existingProfile?.investedPortfolios?.join(', ') || '');
+  const [investmentThesis, setInvestmentThesis] = useState(existingProfile?.investmentThesis || '');
   const [loading, setLoading] = useState(false);
   const [autofilling, setAutofilling] = useState(false);
   const [previewData, setPreviewData] = useState<{ name: string; bio: string; skills: string[] } | null>(null);
+
+  useEffect(() => {
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition((position) => {
+        const { latitude, longitude } = position.coords;
+        // Simple logic to map lat/long to regions
+        let detectedRegion = 'global';
+        if (latitude > 15 && longitude < -30) detectedRegion = 'north-america';
+        else if (latitude > 35 && longitude > -30 && longitude < 45) detectedRegion = 'europe';
+        else if (latitude > 0 && longitude > 45) detectedRegion = 'asia';
+        else if (latitude < 35 && latitude > -35 && longitude > -20 && longitude < 50) detectedRegion = 'africa';
+        else if (latitude < 15 && longitude < -30) detectedRegion = 'south-america';
+        else if (latitude < 0 && longitude > 110) detectedRegion = 'oceania';
+        
+        setRegion(detectedRegion);
+      }, (error) => {
+        console.warn("Geolocation failed or denied:", error);
+      });
+    }
+  }, []);
 
   const handleAutofill = async () => {
     if (!githubUrl && !linkedinUrl) return;
@@ -76,26 +100,47 @@ export default function ProfileSetup({ user, existingProfile, onComplete }: Prop
     e.preventDefault();
     setLoading(true);
 
-    const profileData: UserProfile = {
+    const rawProfile: Record<string, any> = {
       uid: user.uid,
       name,
       email: user.email || '',
       role,
       bio,
-      skills: skills.split(',').map(s => s.trim()).filter(s => s !== ''),
+      skills: skills.split(',').map((s: string) => s.trim()).filter((s: string) => s !== ''),
+      expertise: role === 'mentor' ? expertise.split(',').map((s: string) => s.trim()).filter((s: string) => s !== '') : undefined,
+      experienceYears: role === 'mentor' ? (parseInt(experienceYears) || undefined) : undefined,
+      mentorshipFocus: role === 'mentor' ? mentorshipFocus : undefined,
+      investedPortfolios: role === 'investor' ? investedPortfolios.split(',').map((s: string) => s.trim()).filter((s: string) => s !== '') : undefined,
+      investmentThesis: role === 'investor' ? investmentThesis : undefined,
       interests: [],
+      region,
       isVerified: false,
       createdAt: existingProfile?.createdAt || new Date().toISOString(),
-      githubUrl,
-      linkedinUrl,
-      specialties: role === 'mentor' ? skills.split(',').map(s => s.trim()) : undefined,
     };
 
+    // Remove any keys with undefined values because Firestore rejects undefined fields
+    const profileData: UserProfile = Object.fromEntries(
+      Object.entries(rawProfile).filter(([_key, value]) => value !== undefined)
+    ) as UserProfile;
+
     try {
-      await setDoc(doc(db, 'users', user.uid), profileData);
-      onComplete(profileData);
-      // After a successful profile initialization, land the user on Discovery to find mentors
-      try { navigate('/discovery'); } catch (_) { /* ignore navigation errors in tests */ }
+      const userRef = doc(db, 'users', user.uid);
+      const existing = await getDoc(userRef);
+
+      if (existing.exists()) {
+        // For updates, Firestore rules restrict which fields may be changed.
+        // Only send allowed update keys to avoid permission rejection.
+        const allowedUpdateKeys = ['name', 'bio', 'skills', 'region', 'country', 'githubUrl', 'linkedinUrl', 'avatarUrl', 'expertise', 'experienceYears', 'mentorshipFocus'];
+        const updatePayload: Record<string, any> = {};
+        for (const k of allowedUpdateKeys) {
+          if ((profileData as any)[k] !== undefined) updatePayload[k] = (profileData as any)[k];
+        }
+        await updateDoc(userRef, updatePayload);
+        onComplete({ ...(existing.data() as any), ...updatePayload } as UserProfile);
+      } else {
+        await setDoc(userRef, profileData);
+        onComplete(profileData);
+      }
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
     } finally {
@@ -116,57 +161,33 @@ export default function ProfileSetup({ user, existingProfile, onComplete }: Prop
         <form onSubmit={handleSubmit} className="space-y-10">
           <div>
             <label className="block text-[10px] font-bold text-slate-500 mb-6 uppercase tracking-[0.2em]">Select Your Node Role</label>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
               <RoleButton 
                 active={role === 'founder'} 
                 onClick={() => setRole('founder')}
-                icon={<Briefcase className="w-5 h-5" />}
+                icon={<Briefcase className="w-4 h-4" />}
                 title="Founder"
               />
               <RoleButton 
                 active={role === 'investor'} 
                 onClick={() => setRole('investor')}
-                icon={<Users className="w-5 h-5" />}
+                icon={<Users className="w-4 h-4" />}
                 title="Investor"
               />
               <RoleButton 
                 active={role === 'talent'} 
                 onClick={() => setRole('talent')}
-                icon={<UserIcon className="w-5 h-5" />}
+                icon={<UserIcon className="w-4 h-4" />}
                 title="Talent"
               />
               <RoleButton 
                 active={role === 'mentor'} 
                 onClick={() => setRole('mentor')}
-                icon={<Zap className="w-5 h-5" />}
+                icon={<GraduationCap className="w-4 h-4" />}
                 title="Mentor"
-              />
-              <RoleButton 
-                active={role === 'incubator'} 
-                onClick={() => setRole('incubator')}
-                icon={<ShieldCheck className="w-5 h-5" />}
-                title="Cradle"
               />
             </div>
           </div>
-
-          <AnimatePresence mode="wait">
-            {role === 'mentor' && (
-              <motion.div
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                className="space-y-4"
-              >
-                <label className="block text-[10px] font-bold text-slate-500 mb-2 uppercase tracking-widest">Mentorship Domains</label>
-                <input
-                  type="text"
-                  className="w-full px-5 py-4 rounded-xl bg-white/5 border border-white/10 text-white focus:border-blue-500/50 outline-hidden transition-all text-sm"
-                  placeholder="GTM Strategy, Raising Seed, Tech Architecture..."
-                  onChange={(e) => setSkills(e.target.value)} // Reusing skills field for mentor specialties
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
 
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -264,6 +285,24 @@ export default function ProfileSetup({ user, existingProfile, onComplete }: Prop
             </AnimatePresence>
 
             <div>
+              <label className="block text-[10px] font-bold text-slate-500 mb-2 uppercase tracking-widest">Growth Region (Node Location)</label>
+              <select
+                required
+                value={region}
+                onChange={(e) => setRegion(e.target.value)}
+                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-blue-500 transition-all appearance-none"
+              >
+                <option value="" className="bg-slate-900">Select Region</option>
+                <option value="north-america" className="bg-slate-900">North America</option>
+                <option value="europe" className="bg-slate-900">Europe</option>
+                <option value="asia" className="bg-slate-900">Asia</option>
+                <option value="africa" className="bg-slate-900">Africa</option>
+                <option value="south-america" className="bg-slate-900">South America</option>
+                <option value="oceania" className="bg-slate-900">Oceania</option>
+              </select>
+            </div>
+
+            <div>
               <label className="block text-[10px] font-bold text-slate-500 mb-2 uppercase tracking-widest">Full Identity Name</label>
               <input
                 type="text"
@@ -294,6 +333,69 @@ export default function ProfileSetup({ user, existingProfile, onComplete }: Prop
                 placeholder="React, Growth, AI, Protocol Design..."
               />
             </div>
+
+            {role === 'mentor' && (
+              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="space-y-6 pt-4 border-t border-white/5">
+                <h4 className="text-[10px] font-bold text-blue-400 uppercase tracking-[0.2em]">Mentorship Alignment</h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 mb-2 uppercase tracking-widest">Expertise Areas</label>
+                    <input
+                      type="text"
+                      value={expertise}
+                      onChange={(e) => setExpertise(e.target.value)}
+                      className="w-full px-5 py-4 rounded-xl bg-white/5 border border-white/10 text-white focus:border-blue-500/50 outline-hidden transition-all text-sm"
+                      placeholder="GTM, Series A, Technical Arch"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 mb-2 uppercase tracking-widest">Years of Experience</label>
+                    <input
+                      type="number"
+                      value={experienceYears}
+                      onChange={(e) => setExperienceYears(e.target.value)}
+                      className="w-full px-5 py-4 rounded-xl bg-white/5 border border-white/10 text-white focus:border-blue-500/50 outline-hidden transition-all text-sm"
+                      placeholder="e.g. 15"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-2 uppercase tracking-widest">Mentorship Focus</label>
+                  <input
+                    type="text"
+                    value={mentorshipFocus}
+                    onChange={(e) => setMentorshipFocus(e.target.value)}
+                    className="w-full px-5 py-4 rounded-xl bg-white/5 border border-white/10 text-white focus:border-blue-500/50 outline-hidden transition-all text-sm"
+                    placeholder="e.g. Helping seed-stage founders scale engineering teams"
+                  />
+                </div>
+              </motion.div>
+            )}
+
+            {role === 'investor' && (
+              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="space-y-6 pt-4 border-t border-white/5">
+                <h4 className="text-[10px] font-bold text-purple-400 uppercase tracking-[0.2em]">Investment Portfolio Context</h4>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-2 uppercase tracking-widest">Previous Investments (Comma separated Names)</label>
+                  <input
+                    type="text"
+                    value={investedPortfolios}
+                    onChange={(e) => setInvestedPortfolios(e.target.value)}
+                    className="w-full px-5 py-4 rounded-xl bg-white/5 border border-white/10 text-white focus:border-blue-500/50 outline-hidden transition-all text-sm"
+                    placeholder="QuantumLedger, X-Secure, PayNode"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-2 uppercase tracking-widest">Investment Thesis</label>
+                  <textarea
+                    value={investmentThesis}
+                    onChange={(e) => setInvestmentThesis(e.target.value)}
+                    className="w-full px-5 py-4 rounded-xl bg-white/5 border border-white/10 text-white focus:border-blue-500/50 outline-hidden transition-all h-24 text-sm font-light"
+                    placeholder="e.g. Seeking high-growth AI nodes in South East Asia with strong technical moats."
+                  />
+                </div>
+              </motion.div>
+            )}
           </div>
 
           <button

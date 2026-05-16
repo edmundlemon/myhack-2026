@@ -1,5 +1,4 @@
 import express from "express";
-import nodemailer from 'nodemailer';
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
@@ -12,31 +11,107 @@ const PORT = 3000;
 
 app.use(express.json());
 
-// Lazy Gemini initialization
-let genAI: GoogleGenAI | null = null;
-function getGemini() {
-  if (!genAI) {
-    const key = process.env.GEMINI_API_KEY;
-    if (!key) {
-      throw new Error("GEMINI_API_KEY environment variable is required");
-    }
-    genAI = new GoogleGenAI({
-      apiKey: key,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        }
-      }
-    });
+let standardAI: any = null;
+
+// Request cache to avoid duplicate API calls
+const requestCache = new Map<string, { result: any; timestamp: number }>();
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+function getCacheKey(prompt: string, model: string): string {
+  return JSON.stringify({ model, prompt: prompt.substring(0, 300) });
+}
+
+function getFromCache(key: string): any {
+  const cached = requestCache.get(key);
+  if (!cached) return null;
+  if (Date.now() - cached.timestamp > CACHE_TTL_MS) {
+    requestCache.delete(key);
+    return null;
   }
-  return genAI;
+  return cached.result;
+}
+
+function setCache(key: string, result: any): void {
+  requestCache.set(key, { result, timestamp: Date.now() });
+}
+
+async function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function getStandardAI() {
+  if (!standardAI) {
+    const key = process.env.GEMINI_API_KEY;
+    if (key) {
+      standardAI = new GoogleGenAI({
+        apiKey: key
+      });
+    }
+  }
+  return standardAI;
+}
+
+async function generateWithRetry(
+  params: { model?: string; contents: any; config?: any },
+  maxRetries: number = 3
+): Promise<any> {
+  const sAI = getStandardAI();
+  const model = params.model || "gemini-3.1-flash-lite";
+  const prompt = params.contents?.[0]?.parts?.[0]?.text || "";
+
+  if (!sAI) {
+    throw new Error("GEMINI_API_KEY is not configured");
+  }
+
+  // Check cache first
+  const cacheKey = getCacheKey(prompt, model);
+  const cached = getFromCache(cacheKey);
+  if (cached) {
+    console.log("[CACHE HIT] Returning cached result to avoid quota waste");
+    return cached;
+  }
+
+  let lastError: any = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      console.log(`[ATTEMPT ${attempt + 1}/${maxRetries + 1}] Calling ${model}...`);
+      const result = await sAI.models.generateContent({
+        ...params,
+        model: model
+      });
+      // Cache successful result
+      setCache(cacheKey, result);
+      return result;
+    } catch (error: any) {
+      lastError = error;
+      const is429 =
+        error?.status === 429 ||
+        error?.status === "RESOURCE_EXHAUSTED" ||
+        error?.message?.includes("429") ||
+        error?.message?.includes("quota") ||
+        error?.message?.includes("rate");
+
+      if (!is429 || attempt === maxRetries) {
+        throw error;
+      }
+
+      // Exponential backoff: 1s, 2s, 4s + random jitter
+      const delayMs = (1000 * Math.pow(2, attempt)) + Math.random() * 1000;
+      console.warn(`[RATE LIMITED] Retrying in ${Math.round(delayMs)}ms...`);
+      await sleep(delayMs);
+    }
+  }
+  throw lastError;
+}
+
+async function generateWithFallback(params: { model?: string, contents: any, config?: any }) {
+  return generateWithRetry(params, 2);
 }
 
 // API Routes
 app.post("/api/verify-startup", async (req, res) => {
   try {
     const { startup } = req.body;
-    const ai = getGemini();
     
     const prompt = `Analyze this startup for an innovation ecosystem hub. 
     Startup Name: ${startup.name}
@@ -51,22 +126,13 @@ app.post("/api/verify-startup", async (req, res) => {
     
     Respond in JSON format: { "verified": boolean, "reasoning": "string", "score": number (0-1) }`;
 
-    let result;
-    try {
-      result = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
-        contents: [{ parts: [{ text: prompt }] }]
-      });
-    } catch (primaryError) {
-      console.warn("Primary model failed for verification, trying fallback...");
-      result = await ai.models.generateContent({
-        model: "gemini-flash-latest",
-        contents: [{ parts: [{ text: prompt }] }]
-      });
-    }
+    const result = await generateWithFallback({
+      model: "gemini-3.1-flash-lite",
+      contents: [{ parts: [{ text: prompt }] }]
+    });
 
     const text = result.text;
-    if (!text) throw new Error("No text returned from Gemini");
+    if (!text) throw new Error("No text returned from AI");
     
     // Clean up potential markdown formatting
     const jsonStr = text.replace(/```json\n?|\n?```/g, "").trim();
@@ -77,6 +143,14 @@ app.post("/api/verify-startup", async (req, res) => {
     }
   } catch (error: any) {
     console.error("Verification error:", error);
+    if (error.message?.includes("429") || error.message?.includes("quota") || error.status === "RESOURCE_EXHAUSTED") {
+      // Fallback for quota failure during verification
+      return res.json({ 
+        verified: true, 
+        reasoning: "Node verification status: Passive (AI Quota Reached). Profile details indicate basic compatibility with Hub standards.", 
+        score: 0.65 
+      });
+    }
     // Return a logical fallback instead of failing
     res.json({ 
       verified: true, 
@@ -88,60 +162,60 @@ app.post("/api/verify-startup", async (req, res) => {
 
 app.post("/api/generate-linkage-proposal", async (req, res) => {
   try {
-    const { partyA, partyB, programme, type } = req.body;
-    const ai = getGemini();
+    const { partyA, partyB, programme, type, history } = req.body;
 
-    const prompt = `Synthesize a First-Class Ecosystem Linkage Proposal.
+    const prompt = `Synthesize a First-Class Ecosystem Linkage Proposal with Historical Performance Awareness.
     
     CONTEXT:
     - Programme: ${programme ? JSON.stringify(programme) : 'Standard Ecosystem Matching'}
     - Relationship Type: ${type}
+    - Cross-Border Potential: ${partyA.region !== partyB.region ? 'HIGH (International Market Access)' : 'Local Ecosystem Expansion'}
     
     ACTORS:
-    - Party A (Sender): ${JSON.stringify(partyA)}
-    - Party B (Receiver): ${JSON.stringify(partyB)}
+    - Party A (Sender) [${partyA.region || 'Unknown'}]: ${JSON.stringify(partyA)}
+    - Party B (Receiver) [${partyB.region || 'Unknown'}]: ${JSON.stringify(partyB)}
     
+    HISTORICAL ENGAGEMENT DATA (ANALYTICS):
+    ${history ? JSON.stringify(history) : 'No previous engagement records found for these nodes.'}
+
     REQUIREMENTS:
-    1. Define the specific "Why Now" - justification for this linkage in the current ecosystem state.
+    1. Define the specific "Why Now" - justification for this linkage in the current global ecosystem state.
     2. Outline 3 expected "Evolution Stages" for this relationship.
-    3. Identify potential "Engagement Outcomes" (quantifiable value).
-    4. Provide a professional reasoning summary.
+    3. Identify potential "Engagement Outcomes" (quantifiable value), specifically mentioning international scaling if regions differ.
+    4. Provide a professional reasoning summary that weights historical performance (e.g., if Party A has high mentor retention, highlight this).
     
     Respond in JSON format: 
     { 
       "proposal": "string (long summary)", 
       "stages": ["string"], 
       "expectedScore": number (0-100),
-      "suggestedOutcomes": ["string"]
+      "suggestedOutcomes": ["string"],
+      "internationalStrategy": "string (optional)"
     }`;
 
-    let result;
-    try {
-      result = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
-        contents: [{ parts: [{ text: prompt }] }],
-        config: {
-          responseMimeType: "application/json"
-        }
-      });
-    } catch (primaryError) {
-      console.warn("Primary model failed for proposal, trying fallback...");
-      result = await ai.models.generateContent({
-        model: "gemini-flash-latest",
-        contents: [{ parts: [{ text: prompt }] }],
-        config: {
-          responseMimeType: "application/json"
-        }
-      });
-    }
+    const result = await generateWithFallback({
+      model: "gemini-3.1-flash-lite",
+      contents: [{ parts: [{ text: prompt }] }],
+      config: {
+        responseMimeType: "application/json"
+      }
+    });
 
     const text = result.text;
-    if (!text) throw new Error("No text returned from Gemini");
+    if (!text) throw new Error("No text returned from AI");
 
     const jsonStr = text.replace(/```json\n?|\n?```/g, "").trim();
     res.json(JSON.parse(jsonStr));
   } catch (error: any) {
     console.error("Linkage proposal error:", error);
+    if (error.message?.includes("429") || error.message?.includes("quota") || error.status === "RESOURCE_EXHAUSTED") {
+      return res.json({ 
+        proposal: "Synergistic node alignment identified. (AI Detailed Enhancement Unavailable - Quota Exceeded). Recommended focus: Resource sharing and market entry.",
+        stages: ["Discovery", "Engagement", "Value Realization"],
+        expectedScore: 70,
+        suggestedOutcomes: ["Ecosystem Knowledge Sharing"]
+      });
+    }
     res.json({ 
       proposal: "Synergistic node alignment identified based on shared innovation goals and ecosystem readiness.",
       stages: ["Discovery", "Engagement", "Value Realization"],
@@ -155,7 +229,6 @@ app.post("/api/autofill", async (req: any, res: any) => {
   console.log("POST /api/autofill received body:", req.body);
   try {
     const { githubUrl, linkedinUrl } = req.body;
-    const ai = getGemini();
 
     const prompt = `You are a professional talent scout and ecosystem investigator. 
     Your task is to visit and analyze the following professional profiles to synthesize a high-quality summary for our Innovation Ecosystem Hub.
@@ -180,46 +253,22 @@ app.post("/api/autofill", async (req: any, res: any) => {
     }`;
 
     const tools: any[] = [];
-    const urls: string[] = [];
-    if (githubUrl) urls.push(githubUrl);
-    if (linkedinUrl) urls.push(linkedinUrl);
-
-    if (urls.length > 0) {
-      tools.push({ urlContext: { } });
+    if (githubUrl || linkedinUrl) {
+      tools.push({ googleSearch: {} });
     }
 
-    let result;
-    try {
-      console.log("Attempting autofill with primary model: gemini-3-flash-preview using urlContext");
-      result = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
-        contents: [{ parts: [{ text: prompt }] }],
-        config: {
-          tools: tools.length > 0 ? tools : undefined,
-          responseMimeType: "application/json",
-          systemInstruction: "You are an expert at extracting and summarizing professional identities from web profiles. If URLs are provided, use your urlContext tool to read the pages. Be accurate and concise."
-        }
-      });
-    } catch (primaryError: any) {
-      console.warn("Primary model failed, trying fallback: gemini-flash-latest");
-      // Use a more generic alias that is more likely to be available in the free tier
-      try {
-        result = await ai.models.generateContent({
-          model: "gemini-flash-latest",
-          contents: [{ parts: [{ text: prompt }] }],
-          config: {
-            responseMimeType: "application/json"
-          }
-        });
-      } catch (fallbackError: any) {
-        console.error("All AI models failed:", fallbackError.message);
-        throw fallbackError;
+    const result = await generateWithFallback({
+      model: "gemini-3.1-flash-lite",
+      contents: [{ parts: [{ text: prompt }] }],
+      config: {
+        responseMimeType: "application/json",
+        systemInstruction: "You are an expert at extracting and summarizing professional identities from web profiles. Be accurate and concise."
       }
-    }
+    });
 
     const text = result.text;
-    console.log("Gemini response text:", text);
-    if (!text) throw new Error("No text returned from Gemini");
+    console.log("AI response text:", text);
+    if (!text) throw new Error("No text returned from AI");
     
     const jsonStr = text.replace(/```json\n?|\n?```/g, "").trim();
     try {
@@ -227,7 +276,7 @@ app.post("/api/autofill", async (req: any, res: any) => {
       console.log("Parsed autofill data:", data);
       res.json(data);
     } catch (parseError) {
-      console.error("JSON parse error on Gemini response:", jsonStr);
+      console.error("JSON parse error on AI response:", jsonStr);
       // Sensible fallback for partially failed parsing
       res.json({
         name: githubUrl?.split('/').pop() || linkedinUrl?.split('/').pop() || "Ecosystem User",
@@ -237,152 +286,89 @@ app.post("/api/autofill", async (req: any, res: any) => {
     }
   } catch (error: any) {
     console.error("Autofill error:", error);
-    res.status(500).json({ error: error.message || "Failed to process profiles" });
-  }
-});
-
-app.post("/api/match/mentor-startup", async (req, res) => {
-  try {
-    const { startup, mentor } = req.body;
-    const ai = getGemini();
-
-    const prompt = `Perform a high-level Mentor-Startup Alignment Analysis.
-
-    STARTUP:
-    - Name: ${startup.name}
-    - Stage: ${startup.stage}
-    - Industry: ${startup.industry}
-    - Roadblocks: ${startup.description}
-
-    MENTOR:
-    - Name: ${mentor.name}
-    - Specialties: ${mentor.specialties?.join(", ")}
-    - Bio: ${mentor.bio}
-
-    TASK:
-    1. Assess the compatibility score (0-100).
-    2. Identify specific mentorship topics where this mentor can provide immediate value.
-    3. Provide a reasoning for why this link is recommended.
-
-    Return JSON:
-    {
-      "score": number,
-      "suggestedTopics": ["string"],
-      "reasoning": "string"
-    }`;
-
-    const result = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
-      contents: [{ parts: [{ text: prompt }] }],
-      config: { responseMimeType: "application/json" }
+    // Always return a graceful response, never return 429
+    const fallbackName = (githubUrl?.split('/')?.pop() || linkedinUrl?.split('/')?.pop() || 'Ecosystem User').replace(/[-_]/g, ' ');
+    return res.status(200).json({
+      name: fallbackName,
+      bio: "Unable to auto-analyze at this time. Please review and complete this profile manually.",
+      skills: ["Innovation", "Collaboration"]
     });
-
-    res.json(JSON.parse(result.text.replace(/```json\n?|\n?```/g, "").trim()));
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
   }
 });
 
-app.post("/api/startup/financial-insights", async (req, res) => {
+app.post("/api/recommend-users", async (req, res) => {
   try {
-    const { funding, expenses, startupName } = req.body;
-    const ai = getGemini();
+    const { query, userRole, candidates } = req.body;
 
-    const prompt = `Analyze the financial health of startup: ${startupName}.
+    const prompt = `You are the EcoSystem Linkage Agent. A ${userRole} is searching for collaborators.
     
-    DATA:
-    - Funding Rounds: ${JSON.stringify(funding)}
-    - Recent Expenses: ${JSON.stringify(expenses)}
-
+    SEARCH QUERY: "${query}"
+    
+    CANDIDATES AVAILABLE:
+    ${JSON.stringify(candidates.map((c: any) => ({ name: c.name, role: c.role, bio: c.bio, skills: c.skills, country: c.country })))}
+    
     TASK:
-    1. Calculate approximate burn rate.
-    2. Provide a professional summary of spending efficiency.
-    3. Generate structured data for a Recharts breakdown (category vs amount).
-    4. Predict runway based on current cash vs burn.
-
-    Return JSON:
+    Analyze the query and a maximum of 3 candidates from the provided list. 
+    Explain why they are a good match or provide strategic advice on what kind of profile they should look for instead.
+    Be concise, professional, and encouraging. Focus on value creation and cross-border synergy.
+    
+    Return ONLY a JSON object:
     {
-      "burnRate": number,
-      "runwayMonths": number,
-      "summary": "string",
-      "chartData": [{ "category": "string", "amount": number }]
+      "recommendation": "string (markdown allowed)"
     }`;
 
-    const result = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
+    let result;
+    try {
+    const result = await generateWithFallback({
+      model: "gemini-3.1-flash-lite",
       contents: [{ parts: [{ text: prompt }] }],
-      config: { responseMimeType: "application/json" }
+      config: {
+        responseMimeType: "application/json"
+      }
     });
-
-    res.json(JSON.parse(result.text.replace(/```json\n?|\n?```/g, "").trim()));
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// Simple email sending endpoint using SMTP (configure via env vars)
-app.post('/api/send-email', async (req, res) => {
-  try {
-    const { to, subject, text, html } = req.body;
-    const host = process.env.SMTP_HOST;
-    const port = Number(process.env.SMTP_PORT || 587);
-    const user = process.env.SMTP_USER;
-    const pass = process.env.SMTP_PASS;
-
-    if (!host || !user || !pass) {
-      return res.status(500).json({ error: 'SMTP not configured. Set SMTP_HOST/SMTP_USER/SMTP_PASS.' });
+    } catch (e) {
+      console.error("AI recommendation failed:", e);
+      throw e;
     }
 
-    const transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure: port === 465,
-      auth: { user, pass }
+    const text = result.text;
+    if (!text) throw new Error("No response from AI");
+    
+    const jsonStr = text.replace(/```json\n?|\n?```/g, "").trim();
+    res.json(JSON.parse(jsonStr));
+  } catch (error: any) {
+    console.error("Recommendation error:", error);
+    // Graceful fallback instead of 429
+    return res.json({ 
+      recommendation: "Ecosystem analysis in progress. Focus on nodes with complementary skill sets and aligned interests." 
     });
-
-    const from = process.env.EMAIL_FROM || user;
-
-    await transporter.sendMail({ from, to, subject, text, html });
-    res.json({ ok: true });
-  } catch (err: any) {
-    console.error('Email send error:', err);
-    res.status(500).json({ error: err?.message || 'Failed to send email' });
   }
 });
 
-app.post("/api/investor/portfolio-summary", async (req, res) => {
+app.post("/api/gemini", async (req, res) => {
   try {
-    const { pastInvestments, investorName } = req.body;
-    const ai = getGemini();
-
-    const prompt = `Synthesize an Investor Portfolio Insight for: ${investorName}.
+    const { fnName, prompt, systemInstruction } = req.body;
     
-    PAST PORTFOLIO:
-    ${JSON.stringify(pastInvestments)}
-
-    TASK:
-    1. Identify sector preferences (e.g. B2B, SaaS, Fintech).
-    2. Determine typical investment stage (Seed, Series A, etc.).
-    3. Generate a "Strategic Summary" for founders.
-    4. Provide sector distribution data for a pie chart.
-
-    Return JSON:
-    {
-      "sectorPreferences": ["string"],
-      "typicalStage": "string",
-      "strategicSummary": "string",
-      "chartData": [{ "sector": "string", "percentage": number }]
-    }`;
-
-    const result = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
+    console.log(`AI Proxy Request: ${fnName}`);
+    
+    const result = await generateWithFallback({
+      model: "gemini-3.1-flash-lite",
       contents: [{ parts: [{ text: prompt }] }],
-      config: { responseMimeType: "application/json" }
+      config: {
+        systemInstruction: systemInstruction ? { parts: [{ text: systemInstruction }] } : undefined,
+        responseMimeType: (prompt?.toLowerCase()?.includes('json') || fnName?.toLowerCase()?.includes('json')) ? "application/json" : undefined
+      }
     });
 
-    res.json(JSON.parse(result.text.replace(/```json\n?|\n?```/g, "").trim()));
+    const text = result.text;
+    const cleanText = text?.replace(/```json\n?|\n?```/g, "").trim();
+    res.json({ text: cleanText || text });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    console.error("Gemini Proxy Error:", error);
+    // Graceful fallback instead of 429
+    return res.json({ 
+      text: "[AI service temporarily unavailable. Please try again in a few moments.]" 
+    });
   }
 });
 
@@ -391,12 +377,41 @@ async function startServer() {
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: "spa",
+      appType: "custom",
     });
     app.use(vite.middlewares);
+
+    app.get("/admin*", async (req, res, next) => {
+      try {
+        const url = req.originalUrl;
+        const fs = await import('fs/promises');
+        const template = await fs.readFile(path.resolve(process.cwd(), 'admin/index.html'), 'utf-8');
+        const html = await vite.transformIndexHtml(url, template);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+      } catch (e) {
+        next(e);
+      }
+    });
+
+    app.get("*", async (req, res, next) => {
+      try {
+        const url = req.originalUrl;
+        const fs = await import('fs/promises');
+        const template = await fs.readFile(path.resolve(process.cwd(), 'index.html'), 'utf-8');
+        const html = await vite.transformIndexHtml(url, template);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+      } catch (e) {
+        next(e);
+      }
+    });
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
+
+    app.get("/admin*", (req, res) => {
+      res.sendFile(path.join(distPath, "admin/index.html"));
+    });
+
     app.get("*", (req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
     });

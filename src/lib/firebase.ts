@@ -1,7 +1,16 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+const firebaseConfig = {
+  projectId: "gen-lang-client-0097550026",
+  appId: "1:138484115296:web:9f528f4ba20dad4a146005",
+  apiKey: "AIzaSyAOXWEBbvUrx4He-AMvk54icLy8ZkDbBsE",
+  authDomain: "gen-lang-client-0097550026.firebaseapp.com",
+  firestoreDatabaseId: "ai-studio-f490b544-a497-4bd8-8fdc-a2c4c4a99090",
+  storageBucket: "gen-lang-client-0097550026.firebasestorage.app",
+  messagingSenderId: "138484115296",
+  measurementId: ""
+};
 
 const app = initializeApp(firebaseConfig);
 // @ts-ignore

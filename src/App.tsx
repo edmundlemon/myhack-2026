@@ -6,6 +6,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'motion/react';
 import { Rocket, Users, Briefcase, Zap, LogOut, Search, User as UserIcon, Heart } from 'lucide-react';
 import { UserProfile } from './types';
+import { seedMentors } from './lib/seed';
 
 // Components
 import Dashboard from './components/Dashboard';
@@ -13,6 +14,8 @@ import ProfileSetup from './components/ProfileSetup';
 import Discovery from './components/Discovery';
 import Matches from './components/Matches';
 import Programmes from './components/Programmes';
+import Careers from './components/Careers';
+import EcosystemPerks from './components/EcosystemPerks';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -23,6 +26,15 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
       if (currentUser) {
+        // Auto-seed if database is empty (check for first seed mentor)
+        const checkSeed = async () => {
+          const mentorSnap = await getDoc(doc(db, 'users', 'mentor_1'));
+          if (!mentorSnap.exists()) {
+            seedMentors();
+          }
+        };
+        checkSeed();
+
         const docRef = doc(db, 'users', currentUser.uid);
         const docSnap = await getDoc(docRef);
         if (docSnap.exists()) {
@@ -65,13 +77,14 @@ export default function App() {
             <div className="max-w-7xl mx-auto w-full flex items-center justify-between">
               <Link to="/" className="flex items-center gap-3">
                 <div className="w-8 h-8 bg-gradient-to-tr from-blue-600 to-purple-600 rounded-lg"></div>
-                <span className="font-serif text-xl text-white tracking-tight italic">EcoLink <span className="text-blue-400">2026</span></span>
+                <span className="font-serif text-xl text-white tracking-tight italic">Connect <span className="text-blue-400">2026</span></span>
               </Link>
               
               <div className="flex items-center gap-8 text-[11px] uppercase tracking-[0.15em]">
-                <NavLink to="/discovery" icon={<Search className="w-4 h-4" />} label="Linkage Hub" />
-                <NavLink to="/programmes" icon={<Briefcase className="w-4 h-4" />} label="Initiatives" />
-                <NavLink to="/matches" icon={<Heart className="w-4 h-4" />} label="My Linkages" />
+                <NavLink to="/discovery" icon={<Search className="w-4 h-4" />} label="Hub" />
+                <NavLink to="/careers" icon={<Briefcase className="w-4 h-4" />} label="Careers" />
+                <NavLink to="/perks" icon={<Zap className="w-4 h-4" />} label="Perks" />
+                <NavLink to="/matches" icon={<Heart className="w-4 h-4" />} label="Matches" />
                 <button
                   onClick={handleLogout}
                   className="p-2 text-white/40 hover:text-red-500 transition-colors cursor-pointer"
@@ -111,6 +124,12 @@ export default function App() {
               } />
               <Route path="/matches" element={
                 user && profile ? <Matches profile={profile} /> : <Navigate to="/" replace />
+              } />
+              <Route path="/careers" element={
+                user && profile ? <Careers profile={profile} /> : <Navigate to="/" replace />
+              } />
+              <Route path="/perks" element={
+                user && profile ? <EcosystemPerks profile={profile} /> : <Navigate to="/" replace />
               } />
             </Routes>
           </AnimatePresence>
@@ -161,26 +180,21 @@ function Home({ onLogin }: { onLogin: () => void }) {
         </div>
       </motion.div>
 
-      <div className="mt-24 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 max-w-7xl w-full">
+      <div className="mt-24 grid grid-cols-1 md:grid-cols-3 gap-8 max-w-6xl w-full">
         <FeatureCard 
           icon={<Rocket className="w-6 h-6 text-orange-500" />}
           title="For Founders"
-          desc="Access investor insights, track spend, and find specialized mentors."
+          desc="Find investors who truly understand your vision and talent that can build it."
         />
         <FeatureCard 
           icon={<Briefcase className="w-6 h-6 text-blue-500" />}
-          title="For Mentors"
-          desc="Offer expertise, log sessions, and reach out directly to ventures."
-        />
-        <FeatureCard 
-          icon={<Users className="w-6 h-6 text-purple-500" />}
           title="For Investors"
-          desc="AI-summarized burn rates and sector distribution across your portfolio."
+          desc="Access a filtered pool of legitimate, high-growth startups verified by AI."
         />
         <FeatureCard 
-          icon={<Heart className="w-6 h-6 text-green-500" />}
+          icon={<Users className="w-6 h-6 text-green-500" />}
           title="For Talent"
-          desc="Showcase GitHub/LinkedIn and get matched based on distilled skills."
+          desc="Connect with the most innovative companies and help build the future."
         />
       </div>
     </div>

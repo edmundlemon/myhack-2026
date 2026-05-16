@@ -98,7 +98,7 @@ export default function Programmes({ profile }: Props) {
       </div>
 
       {/* Admin Quick Create (for demo purposes if email matches) */}
-      {['vinothnaidu155@gmail.com', 'edmundngxhunyan@gmail.com'].includes(profile.email) && (
+      {profile.email === 'vinothnaidu155@gmail.com' && (
         <div className="mt-20 p-8 border border-white/10 rounded-3xl bg-blue-600/5">
           <div className="flex items-center justify-between mb-8">
             <div>

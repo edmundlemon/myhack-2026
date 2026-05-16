@@ -73,55 +73,24 @@
         "matchReasoning": { "type": "string" },
         "engagementScore": { "type": "number" },
         "outcomes": { "type": "array", "items": { "type": "string" } },
+        "region": { "type": "string" },
         "lastInteractionAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["senderId", "receiverId", "type", "status", "stage"]
     },
-    "MentorshipSession": {
-      "title": "Mentorship Session",
-      "description": "Log of a mentoring encounter.",
+    "LinkageEvent": {
+      "title": "Linkage Event",
+      "description": "A specific engagement event within a relationship lifecycle (e.g., meeting, milestone).",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
         "linkageId": { "type": "string" },
-        "mentorId": { "type": "string" },
-        "attendeeId": { "type": "string" },
-        "date": { "type": "string", "format": "date-time" },
-        "duration": { "type": "number" },
-        "topics": { "type": "array", "items": { "type": "string" } },
-        "notes": { "type": "string" },
-        "milestonesReached": { "type": "array", "items": { "type": "string" } }
-      },
-      "required": ["linkageId", "mentorId", "attendeeId", "date"]
-    },
-    "FundingRound": {
-      "title": "Funding Round",
-      "description": "Investment round tracking.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "startupId": { "type": "string" },
-        "amount": { "type": "number" },
-        "date": { "type": "string", "format": "date-time" },
-        "type": { "type": "string", "enum": ["seed", "series-a", "series-b", "grant", "angel"] },
-        "investors": { "type": "array", "items": { "type": "string" } }
-      },
-      "required": ["startupId", "amount", "type", "date"]
-    },
-    "Expense": {
-      "title": "Expense",
-      "description": "Startup operational spend tracking.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "startupId": { "type": "string" },
-        "amount": { "type": "number" },
-        "category": { "type": "string", "enum": ["talent", "infrastructure", "marketing", "operations", "legal"] },
+        "eventType": { "type": "string" },
         "description": { "type": "string" },
-        "date": { "type": "string", "format": "date-time" }
+        "qualityScore": { "type": "number" },
+        "timestamp": { "type": "string", "format": "date-time" }
       },
-      "required": ["startupId", "amount", "category", "date"]
+      "required": ["linkageId", "eventType", "timestamp"]
     }
   },
   "firestore": {
@@ -133,14 +102,6 @@
       "schema": "Startup",
       "description": "Startup collection"
     },
-    "startups/{startupId}/funding/{roundId}": {
-      "schema": "FundingRound",
-      "description": "Funding rounds for a startup"
-    },
-    "startups/{startupId}/expenses/{expenseId}": {
-      "schema": "Expense",
-      "description": "Expenses for a startup"
-    },
     "programmes/{programmeId}": {
       "schema": "Programme",
       "description": "Innovation ecosystem programmes"
@@ -149,9 +110,9 @@
       "schema": "Linkage",
       "description": "Programmable ecosystem relationships"
     },
-    "linkages/{linkageId}/sessions/{sessionId}": {
-      "schema": "MentorshipSession",
-      "description": "Sessions logged under a linkage"
+    "linkage_events/{eventId}": {
+      "schema": "LinkageEvent",
+      "description": "Engagement logs for linkage analysis"
     }
   }
 }

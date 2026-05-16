@@ -1,8 +1,6 @@
 {
-  "name": "Remix: EcoLink: Ecosystem Hub",
-  "description": "An AI-powered ecosystem linkage automation platform that connects Founders, Investors, and Tech Talent using Gemini 3.1 for intelligent matching and verification.",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "name": "Connect",
+  "description": "Connect — an AI-powered platform that links Founders, Investors, and Tech Talent. Includes an Admin Control Centre for staff oversight.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

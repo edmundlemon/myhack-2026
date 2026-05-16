@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { collection, query, getDocs, where, getDoc, doc, addDoc, updateDoc } from 'firebase/firestore';
+import { collection, query, getDocs, where, getDoc, doc, addDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { UserProfile, Linkage, MentorshipSession } from '../types';
+import { UserProfile, Linkage } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
-import { MessageCircle, Zap, ShieldCheck, User as UserIcon, Info, Activity, Target, CheckCircle2, UserPlus, Clock, ListChecks } from 'lucide-react';
+import { MessageCircle, Zap, ShieldCheck, User as UserIcon, Info, Activity, Target, CheckCircle2, Plus } from 'lucide-react';
 
 interface Props {
   profile: UserProfile;
@@ -17,15 +17,18 @@ export default function Matches({ profile }: Props) {
   const [matches, setMatches] = useState<LinkageWithUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedMatch, setSelectedMatch] = useState<LinkageWithUser | null>(null);
-  const [sessions, setSessions] = useState<MentorshipSession[]>([]);
-  const [delegating, setDelegating] = useState(false);
-  const [newAttendee, setNewAttendee] = useState('');
 
   useEffect(() => {
     async function fetchMatches() {
       try {
-        const sentQ = query(collection(db, 'linkages'), where('senderId', '==', profile.uid));
-        const receivedQ = query(collection(db, 'linkages'), where('receiverId', '==', profile.uid));
+        const sentQ = query(
+          collection(db, 'linkages'),
+          where('senderId', '==', profile.uid)
+        );
+        const receivedQ = query(
+          collection(db, 'linkages'),
+          where('receiverId', '==', profile.uid)
+        );
 
         const [sentSnap, receivedSnap] = await Promise.all([
           getDocs(sentQ),
@@ -52,51 +55,6 @@ export default function Matches({ profile }: Props) {
     }
     fetchMatches();
   }, [profile]);
-
-  useEffect(() => {
-    if (selectedMatch) {
-       fetchSessions(selectedMatch.id);
-    }
-  }, [selectedMatch]);
-
-  async function fetchSessions(linkageId: string) {
-    const q = query(collection(db, 'linkages', linkageId, 'sessions'));
-    const snap = await getDocs(q);
-    setSessions(snap.docs.map(d => ({ id: d.id, ...d.data() } as MentorshipSession)));
-  }
-
-  const handleDelegate = async () => {
-    if (!selectedMatch || !newAttendee) return;
-    try {
-      await updateDoc(doc(db, 'linkages', selectedMatch.id), {
-        delegatedAttendee: newAttendee,
-        lastInteractionAt: new Date().toISOString()
-      });
-      alert(`Mentorship session delegated to: ${newAttendee}`);
-      setDelegating(false);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `linkages/${selectedMatch.id}`);
-    }
-  };
-
-  const logSession = async (topics: string[]) => {
-    if (!selectedMatch) return;
-    try {
-      await addDoc(collection(db, 'linkages', selectedMatch.id, 'sessions'), {
-        linkageId: selectedMatch.id,
-        mentorId: profile.role === 'mentor' ? profile.uid : selectedMatch.partner.uid,
-        attendeeId: profile.role === 'founder' ? profile.uid : selectedMatch.partner.uid,
-        date: new Date().toISOString(),
-        duration: 60,
-        topics,
-        notes: "Automated session log from ecosystem hub.",
-        milestonesReached: ["Engagement Alignment"]
-      });
-      fetchSessions(selectedMatch.id);
-    } catch (err) {
-      console.error(err);
-    }
-  };
 
   if (loading) return <div className="flex justify-center p-20"><div className="animate-spin h-10 w-10 border-b-2 border-blue-500 rounded-full" /></div>;
 
@@ -159,40 +117,10 @@ export default function Matches({ profile }: Props) {
                     </div>
                   </div>
                 </div>
-                <div className="flex gap-3">
-                   {profile.role === 'founder' && selectedMatch.type === 'mentor-mentee' && (
-                     <button 
-                        onClick={() => setDelegating(!delegating)}
-                        className="px-4 py-2 border border-white/10 text-[10px] font-bold uppercase tracking-widest text-slate-400 hover:text-white rounded-lg flex items-center gap-2"
-                      >
-                        <UserPlus className="w-4 h-4" /> Delegate
-                     </button>
-                   )}
-                   <button className="p-4 bg-blue-600 text-white rounded-full hover:bg-blue-700 transition-all shadow-2xl shadow-blue-900/40 cursor-pointer">
-                      <MessageCircle className="w-6 h-6" />
-                   </button>
-                </div>
+                <button className="p-4 bg-blue-600 text-white rounded-full hover:bg-blue-700 transition-all shadow-2xl shadow-blue-900/40 cursor-pointer">
+                  <MessageCircle className="w-6 h-6" />
+                </button>
               </div>
-
-              <AnimatePresence>
-                {delegating && (
-                  <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="mb-8 overflow-hidden">
-                    <div className="p-6 bg-white/5 border border-white/10 rounded-2xl space-y-4">
-                       <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Delegate Session To Team Member</h4>
-                       <div className="flex gap-2">
-                        <input 
-                          type="text" 
-                          placeholder="Team Member Email or UID" 
-                          className="flex-1 px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-xs text-white"
-                          value={newAttendee}
-                          onChange={(e) => setNewAttendee(e.target.value)}
-                        />
-                        <button onClick={handleDelegate} className="px-6 py-3 bg-blue-600 text-white font-bold text-[10px] uppercase tracking-widest rounded-xl">Confirm</button>
-                       </div>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
 
               <div className="space-y-10">
                 <div className="flex items-center justify-between p-6 bg-white/5 rounded-2xl border border-white/10 uppercase tracking-widest text-[10px] font-bold">
@@ -206,42 +134,27 @@ export default function Matches({ profile }: Props) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                  {/* Sessions Logic */}
-                  <div>
-                    <div className="flex items-center justify-between mb-6">
-                      <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] flex items-center gap-2">
-                        <Clock className="w-3 h-3" /> Mentoring Registry
-                      </h4>
-                      {profile.role === 'mentor' && (
-                        <button onClick={() => logSession(['Strategy'])} className="text-[10px] text-blue-400 hover:underline">Log Session</button>
-                      )}
-                    </div>
-                    <div className="space-y-4 max-h-64 overflow-y-auto pr-2 custom-scrollbar">
-                      {sessions.map(s => (
-                        <div key={s.id} className="p-4 rounded-xl bg-white/2 border border-white/5 space-y-2">
-                          <div className="flex justify-between items-center">
-                            <span className="text-[10px] text-white font-bold">{new Date(s.date).toLocaleDateString()}</span>
-                            <span className="text-[9px] text-slate-500">{s.duration} mins</span>
-                          </div>
-                          <div className="flex flex-wrap gap-1">
-                            {s.topics?.map(t => <span key={t} className="px-2 py-0.5 bg-blue-500/10 text-blue-400 text-[8px] rounded uppercase font-bold">{t}</span>)}
-                          </div>
+                <div>
+                  <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] mb-6 flex items-center gap-2">
+                    <Activity className="w-3 h-3" /> Linkage Evolution Stages
+                  </h4>
+                  <div className="relative flex justify-between px-2">
+                    <div className="absolute top-1/2 left-0 w-full h-[1px] bg-white/10 -translate-y-1/2 z-0" />
+                    {['discovery', 'engagement', 'value-realization', 'conclusion'].map((s, i) => {
+                      const isActive = selectedMatch.stage === s;
+                      const isPast = ['discovery', 'engagement', 'value-realization', 'conclusion'].indexOf(selectedMatch.stage) > i;
+                      return (
+                        <div key={s} className="relative z-10 flex flex-col items-center gap-2">
+                          <div className={`w-3 h-3 rounded-full border-2 transition-all ${
+                            isActive ? 'bg-blue-600 border-blue-600 scale-125' : 
+                            isPast ? 'bg-green-500 border-green-500' : 'bg-slate-900 border-white/20'
+                          }`} />
+                          <span className={`text-[8px] uppercase tracking-widest font-bold ${isActive ? 'text-white' : 'text-slate-600'}`}>
+                            {s.split('-').join(' ')}
+                          </span>
                         </div>
-                      ))}
-                      {sessions.length === 0 && <p className="text-center py-8 text-slate-600 text-[10px] italic">No sessions logged yet.</p>}
-                    </div>
-                  </div>
-
-                  <div>
-                     <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] mb-6 flex items-center gap-2">
-                      <ListChecks className="w-3 h-3" /> Milestone Verification
-                    </h4>
-                    <div className="space-y-4">
-                       <div className="flex items-center gap-3 p-4 rounded-xl bg-white/2 border border-white/5 text-slate-400 text-[10px] font-bold uppercase tracking-widest opacity-50">
-                          <ShieldCheck className="w-4 h-4" /> GTM Validation (Pending)
-                       </div>
-                    </div>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -250,9 +163,60 @@ export default function Matches({ profile }: Props) {
                     <Zap className="w-4 h-4" />
                     Programmable Match Reasoning
                   </div>
-                  <p className="text-slate-300 leading-relaxed font-light text-sm italic">
-                    "{selectedMatch.matchReasoning || "Justification pending system analysis..."}"
+                  <p className="text-slate-300 leading-relaxed font-light">
+                    {selectedMatch.matchReasoning || "Justification pending system analysis..."}
                   </p>
+                </div>
+
+                <div>
+                  <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] mb-4 flex items-center gap-2">
+                    <Target className="w-3 h-3" /> Projected Outcomes
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-10">
+                    {selectedMatch.outcomes?.map(o => (
+                      <div key={o} className="flex items-center gap-3 p-3 rounded-lg bg-white/2 border border-white/5 text-slate-400 text-[10px] font-bold uppercase tracking-widest">
+                        <CheckCircle2 className="w-4 h-4 text-green-500" />
+                        {o}
+                      </div>
+                    ))}
+                  </div>
+
+                  <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] mb-6 flex items-center gap-2">
+                    <Activity className="w-3 h-3" /> Linkage Engagement Log
+                  </h4>
+                  <div className="space-y-4">
+                    <div className="flex gap-4">
+                      <div className="flex flex-col items-center">
+                        <div className="w-2 h-2 rounded-full bg-blue-500 mt-1" />
+                        <div className="w-[1px] h-full bg-white/10" />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold text-white uppercase tracking-wider">Node Initialized</p>
+                        <p className="text-[10px] text-slate-500 mt-1">{new Date(selectedMatch.createdAt).toLocaleDateString()} - Strategic match proposal accepted.</p>
+                      </div>
+                    </div>
+                    {/* Simulated events could be mapped here */}
+                    <button 
+                      onClick={async () => {
+                        try {
+                          await addDoc(collection(db, 'linkage_events'), {
+                            linkageId: selectedMatch.id,
+                            eventType: 'milestone',
+                            description: 'Engagement deep-dive completed.',
+                            qualityScore: 85,
+                            timestamp: new Date().toISOString()
+                          });
+                          alert('Engagement event recorded.');
+                        } catch (err) {
+                          console.error(err);
+                        }
+                      }}
+                      className="w-full py-4 border border-blue-500/30 bg-blue-500/5 rounded-xl text-[10px] font-bold text-blue-400 uppercase tracking-widest hover:bg-blue-500/10 transition-all flex items-center justify-center gap-2"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Simulate Engagement Event
+                    </button>
+                  </div>
                 </div>
               </div>
             </motion.div>

@@ -1,4 +1,4 @@
-# EcoLink Security Specification
+# Connect Security Specification
 
 ## Data Invariants
 1. A User Profile must be created by the owner of the UID.

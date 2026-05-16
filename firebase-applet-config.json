@@ -1,10 +1,10 @@
 {
-  "projectId": "connecion",
-  "appId": "1:788845388762:web:1edc0579bb223ee78c16e3",
-  "apiKey": "AIzaSyBvjO-I5pn-yJxlp8ME5zTN_jmqZlsVt8g",
-  "authDomain": "connecion.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-2410e629-812a-49cf-9196-fcb2204766c5",
-  "storageBucket": "connecion.firebasestorage.app",
-  "messagingSenderId": "788845388762",
+  "projectId": "gen-lang-client-0097550026",
+  "appId": "1:138484115296:web:9f528f4ba20dad4a146005",
+  "apiKey": "AIzaSyAOXWEBbvUrx4He-AMvk54icLy8ZkDbBsE",
+  "authDomain": "gen-lang-client-0097550026.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-f490b544-a497-4bd8-8fdc-a2c4c4a99090",
+  "storageBucket": "gen-lang-client-0097550026.firebasestorage.app",
+  "messagingSenderId": "138484115296",
   "measurementId": ""
 }

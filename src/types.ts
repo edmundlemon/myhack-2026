@@ -1,4 +1,4 @@
-export type UserRole = 'founder' | 'investor' | 'talent' | 'mentor' | 'incubator';
+export type UserRole = 'founder' | 'investor' | 'talent' | 'mentor';
 
 export interface UserProfile {
   uid: string;
@@ -8,12 +8,17 @@ export interface UserProfile {
   bio?: string;
   skills: string[];
   interests: string[];
-  isVerified: boolean;
-  createdAt: string;
+  region?: string;
+  country?: string;
   githubUrl?: string;
   linkedinUrl?: string;
-  resumeSummary?: string; // AI Generated
-  specialties?: string[]; // For Mentors
+  expertise?: string[];
+  experienceYears?: number;
+  mentorshipFocus?: string;
+  investedPortfolios?: string[]; // Names/IDs of previous startups invested in
+  investmentThesis?: string;
+  isVerified: boolean;
+  createdAt: string;
 }
 
 export interface Startup {
@@ -24,41 +29,14 @@ export interface Startup {
   industry: string;
   stage: 'ideation' | 'mvp' | 'early-traction' | 'scaling';
   location: string;
+  metrics?: {
+    traction?: string;
+    revenue?: string;
+    teamSize?: number;
+  };
   isVerified: boolean;
   verificationDetails?: string;
-  createdAt: string;
-  members: string[]; // UIDs of team members
-  burnRateSummary?: string; // AI Generated
-}
-
-export interface FundingRound {
-  id: string;
-  startupId: string;
-  amount: number;
-  date: string;
-  type: 'seed' | 'series-a' | 'series-b' | 'grant' | 'angel';
-  investors: string[]; // Names or UIDs
-}
-
-export interface Expense {
-  id: string;
-  startupId: string;
-  amount: number;
-  category: 'talent' | 'infrastructure' | 'marketing' | 'operations' | 'legal';
-  description: string;
-  date: string;
-}
-
-export interface MentorshipSession {
-  id: string;
-  linkageId: string;
-  mentorId: string;
-  attendeeId: string; // Could be founder or delegated member
-  date: string;
-  duration: number; // in minutes
-  topics: string[];
-  notes: string;
-  milestonesReached: string[];
+  createdAt?: string;
 }
 
 export interface Programme {
@@ -87,6 +65,63 @@ export interface Linkage {
   matchReasoning?: string;
   engagementScore: number; // 0-100
   outcomes: string[];
+  region?: string;
   lastInteractionAt: string;
   createdAt: string;
+}
+
+export interface LinkageEvent {
+  id: string;
+  linkageId: string;
+  eventType: string;
+  description: string;
+  qualityScore: number;
+  timestamp: string;
+}
+
+export interface Job {
+  id: string;
+  startupId: string;
+  startupName: string;
+  title: string;
+  description: string;
+  type: 'full-time' | 'part-time' | 'contract';
+  location: string;
+  salaryRange?: string;
+  skills: string[];
+  status: 'open' | 'closed';
+  createdAt: string;
+}
+
+export interface Application {
+  id: string;
+  jobId: string;
+  talentId: string;
+  talentName: string;
+  status: 'pending' | 'reviewing' | 'accepted' | 'rejected';
+  aiScreeningSummary?: string;
+  aiScreeningScore?: number;
+  createdAt: string;
+}
+
+export interface Perk {
+  id: string;
+  title: string;
+  provider: string;
+  description: string;
+  category: 'cloud' | 'marketing' | 'legal' | 'workspace' | 'other';
+  value: string;
+  link: string;
+  allowedRoles: UserRole[];
+}
+
+export interface InvestorRecord {
+  id: string;
+  investorId: string;
+  startupId: string;
+  startupName: string;
+  investmentDate: string;
+  amount?: string;
+  equity?: string;
+  status: 'active' | 'exited' | 'written-off';
 }
